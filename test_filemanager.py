@@ -441,7 +441,8 @@ class PageTests(TempRoot):
 
 
 class AnimationTests(TempRoot):
-    """--no-animations: one switch, and it has to cover everything that moves."""
+    """--no-animations: one switch that covers everything that moves and
+    everything that is only there to look good."""
 
     MARKED = fm.HTML_ROOT_TAG + fm.ANIM_OFF_ATTR + ">"
     PLAIN = fm.HTML_ROOT_TAG + ">"
@@ -453,6 +454,31 @@ class AnimationTests(TempRoot):
 
     def page(self):
         return fm.page_html().decode("utf-8")
+
+    def rule(self, needle):
+        """The switch's CSS rule that contains `needle`. Matching on what the
+        rule does rather than on where it starts: it is several rules now."""
+        return next(
+            line
+            for line in fm.HTML_TEMPLATE.splitlines()
+            if line.startswith("html[data-anim") and needle in line
+        )
+
+    def reduced_motion_block(self):
+        """The prefers-reduced-motion block, which must stop motion and nothing
+        else: asking for less movement is not asking for a plainer page."""
+        lines = fm.HTML_TEMPLATE.splitlines()
+        start = next(
+            i
+            for i, line in enumerate(lines)
+            if line.startswith("@media(prefers-reduced-motion")
+        )
+        block = []
+        for line in lines[start:]:
+            block.append(line)
+            if line == "}":
+                break
+        return "\n".join(block)
 
     def test_the_tag_the_switch_marks_is_the_document_element(self):
         # page_html() replaces the first occurrence only, so a second one of
@@ -478,11 +504,7 @@ class AnimationTests(TempRoot):
         # The mark is worthless without the rule that reads it, and the rule is
         # the whole feature: it is what covers an animation added later, the
         # effects a browser adds by itself, and pseudo-elements.
-        rule = next(
-            line
-            for line in fm.HTML_TEMPLATE.splitlines()
-            if line.startswith('html[data-anim="off"] *')
-        )
+        rule = self.rule("transition:none!important")
         for declaration in (
             "transition:none!important",
             "animation:none!important",
@@ -496,6 +518,68 @@ class AnimationTests(TempRoot):
         ):
             self.assertIn(selector, rule)
         self.assertIn("@media(prefers-reduced-motion:reduce)", fm.HTML_TEMPLATE)
+        self.assertIn("transition:none!important", self.reduced_motion_block())
+
+    def test_the_same_switch_strips_the_decoration(self):
+        # The eye candy the objective names (the band that follows the mouse
+        # over the listing) and the rest of the dressing have to go with it.
+        hidden = self.rule(".row-hl")
+        for what in (
+            'html[data-anim="off"] #scenery',  # the light theme's desk
+            'html[data-anim="off"] #stars',  # the dark theme's star field
+            'html[data-anim="off"] #space',  # and its view of Earth
+            'html[data-anim="off"] .row-hl',  # the row hover band
+            'html[data-anim="off"] body::after',  # the dark scanlines
+            "display:none!important",
+        ):
+            self.assertIn(what, hidden)
+        flat = self.rule("box-shadow:none!important")
+        for declaration in (
+            "box-shadow:none!important",
+            "text-shadow:none!important",
+            "backdrop-filter:none!important",
+            "-webkit-backdrop-filter:none!important",
+            "filter:none!important",
+        ):
+            self.assertIn(declaration, flat)
+        # The colour washes and the paper grain go too; the elements behind them
+        # have a solid background-colour, so nothing disappears with the image.
+        wash = self.rule("background-image:none!important")
+        for selector in ("body", ".list-wrap", ".modal"):
+            self.assertIn(f'html[data-anim="off"] {selector}', wash)
+        # A shadow that carries the message is not decoration: keyboard focus
+        # and the drop target have to stay visible.
+        focus = self.rule("var(--focus-ring)")
+        for selector in (
+            ".field input:focus",
+            ".cmdin:focus",
+            ".nl-sel:focus",
+            ".filter:focus",
+            "#editor:focus",
+        ):
+            self.assertIn(f'html[data-anim="off"] {selector}', focus)
+        self.assertIn("box-shadow:0 0 0 3px var(--focus-ring)!important", focus)
+        self.assertIn(
+            'html[data-anim="off"] .drop{box-shadow:inset 0 0 0 4px var(--primary)!important}',
+            fm.HTML_TEMPLATE,
+        )
+        # None of this is allowed to leak into the reduced-motion block, and
+        # none of it may be tied to a theme: both are plain with the flag.
+        block = self.reduced_motion_block()
+        for decoration in ("box-shadow", "text-shadow", "filter", "scenery"):
+            self.assertNotIn(decoration, block)
+
+    def test_the_scripts_skip_the_hover_band_and_the_star_field(self):
+        # Hiding them in CSS is not enough to leave the work out: the band is
+        # moved by a listener on every mouse move, and the stars and the city
+        # lights are generated as DOM.
+        self.assertIn(
+            'const hl = FEATURES.anim ? $(".row-hl") : null;', fm.HTML_TEMPLATE
+        )
+        self.assertIn(
+            'if(theme === "dark" && FEATURES.anim){ buildStars(); buildEarthLights(); }',
+            fm.HTML_TEMPLATE,
+        )
 
     def test_the_flag_from_the_command_line_reaches_the_page(self):
         """main() is what a user runs, so the flag is followed all the way in."""

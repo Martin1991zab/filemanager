@@ -165,20 +165,42 @@ popup and in [Mounting the folder over WebDAV](#mounting-the-folder-over-webdav)
 - The header toggle switches themes and remembers the choice per browser.
 - Shift-click the theme toggle to forget the choice and return to automatic
   system detection.
+- With `--no-animations` neither scene is drawn: both themes keep their colours
+  and their fonts, without the scenery, the shadows or the glow (see
+  *Motion and decoration* above).
 
-### Motion
+### Motion and decoration
 
-- Almost nothing moves: the toast and the upload progress bar are the only two
-  elements that transition, and the themes' scenery is drawn, not animated.
-- `--no-animations` (or `--no-anim`) stops motion for every visitor. The page is
-  served as `<html data-anim="off">` and one CSS rule then drops every
-  transition, animation and smooth scrolling — including the effects a browser
-  adds by itself, such as the fade-in of a lazy-loaded thumbnail. Because the
-  rule is a blanket one rather than a list of elements, an animation added
-  later is off from the day it lands.
+- Almost nothing moves by default: the toast and the upload progress bar are
+  the only two elements that transition. The rest of the look is drawn, not
+  animated — the scenery, the hover band that follows the mouse along the rows,
+  the shadows, the neon glow in the dark theme, the blurred glass of the header
+  and dialogs, the station-window scanlines, the colour filter on the icons.
+- `--no-animations` (or `--no-anim`) takes all of it away, for every visitor,
+  and leaves a plain listing over a plain background. The page is served as
+  `<html data-anim="off">` and three CSS rules read that mark: one drops every
+  transition, animation and smooth scrolling — including effects a browser adds
+  by itself, such as the fade-in of a lazy-loaded thumbnail; one hides
+  `#scenery`, `#stars` and `#space` (the two themes' backdrops), the `.row-hl`
+  hover band and the station-window scanlines; one drops every box-shadow,
+  text-shadow, backdrop blur, colour filter and background texture (the paper
+  grain on the listing and dialogs, the coloured wash on the page). The page's
+  own scripts then skip the mouse-over listener for the band and never generate
+  the star field or the city lights, so the work is gone, not just hidden.
+- All of them are blanket rules rather than lists of elements, so an animation
+  or a decoration added later is off from the day it lands.
+- What stays is what carries information: colours, borders, fonts, the selected
+  row, the sort arrows, the hover states that say "this is a button", the dim
+  behind a dialog, the keyboard focus ring and the ring that marks the drop
+  target (both are shadows, so they are exempted on purpose). The icons keep
+  their emoji colours instead of the dark theme's cyan tint.
 - A visitor whose system asks for reduced motion (`prefers-reduced-motion`)
-  gets the same treatment without the flag; the flag makes the choice the
-  server's, for everyone.
+  loses the motion without the flag and keeps the dressing; the flag is the
+  server deciding for everyone.
+
+| With the flag | Without it |
+| --- | --- |
+| ![Plain listing: no scenery, no shadows, no hover band](screenshots/plain.png) | ![Dressed listing: summer desk behind the paper](screenshots/light.png) |
 
 ## Requirements
 
@@ -215,7 +237,8 @@ python3 filemanager.py /path/to/folder --no-shell --no-run --no-make --no-b64
 python3 filemanager.py /path/to/folder --no-dav
 python3 filemanager.py /path/to/folder --dav-path files
 
-# A still interface: no transitions or animations for anyone who opens it
+# A plain, still interface for everyone who opens it: no motion, no scenery,
+# no hover band, no shadows
 python3 filemanager.py /path/to/folder --no-animations
 ```
 
@@ -237,7 +260,7 @@ on, the URL to mount and the `mount -t davfs` line that does it.
 | `--no-make` | off | Disable make entirely: no automatic rebuilds and no manual make, i.e. both items of the Tools menu (`/api/make`). |
 | `--no-b64` | off | Disable the base64 upload/download workaround (`/api/upload64`, `/api/download64`). |
 | `--no-dav` | off | Disable the WebDAV share (its verbs answer 405 and `/api/unlock` answers 403). |
-| `--no-animations`, `--no-anim` | off | Disable every animation and transition in the web interface, for every visitor. A visitor whose system asks for reduced motion gets this without the flag. |
+| `--no-animations`, `--no-anim` | off | Plain interface for every visitor: no animation or transition, and no decoration either — no scenery behind the listing, no hover band on the rows, no shadows, glow or blurred glass. Reduced-motion visitors lose the motion without the flag. |
 | `--dav-path` | `dav` | First URL segment of the WebDAV share; one path component, and not `api` or `health`. |
 | `--shell-cmd` | `bash` | Program the Shell action passes commands to. |
 | `--make-cmd` | `make` | Program used for make (e.g. `gmake`, `ninja`). |

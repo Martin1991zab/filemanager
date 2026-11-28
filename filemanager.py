@@ -29,13 +29,19 @@ on demand and waits for the result. Shell access, executable execution, make
 upload/download workaround can each be disabled entirely at startup with
 the --no-shell, --no-run, --no-make and --no-b64 flags.
 
-Nothing in the interface needs to move to be used, so --no-animations
-switches motion off for everyone: it marks the page so one CSS rule drops
-every transition and animation (the toast, the upload progress bar, any
-effect a browser adds on its own, like the fade-in of a lazy-loaded
-thumbnail), and any animation added later is covered by the same rule.
-A visitor whose system asks for reduced motion gets the same treatment
-without the flag; passing it makes the choice the server's, for everyone.
+Nothing in the interface needs to move, or to be dressed up, to be used, so
+--no-animations marks the page in one way that a handful of CSS rules then
+read. Motion goes first: every transition and animation, the toast, the upload
+progress bar, any effect a browser adds on its own like the fade-in of a
+lazy-loaded thumbnail. So does the eye candy: the scenery behind the listing (a
+summer desk in the light theme, a view of Earth from orbit in the dark one), the
+band that follows the mouse along the rows, the drop shadows, the neon glow, the
+blurred glass of the header and dialogs, the scanlines, the paper grain, the
+colour filter on the icons. What is left is a plain listing over a plain
+background, and the page's scripts build none of it. The rules that strip are
+blanket ones, so anything added later is covered by them too. A visitor whose
+system asks for reduced motion loses the motion and keeps the dressing; the
+flag is the server deciding that for everyone.
 
 Everything is stateless: it serves the directory the app was started in
 (or a path passed as the first argument) and stores no config, database,
@@ -303,9 +309,11 @@ ENABLE_MAKE: bool = True  # automatic rebuilds + the make items in Tools
 ENABLE_B64: bool = True  # base64 upload/download (/api/upload64, /api/download64)
 ENABLE_WRITE: bool = True  # write access (--read-only turns this off)
 ENABLE_DAV: bool = True  # WebDAV mount (davfs2 and friends)
-# Motion in the page (--no-animations turns it off for every visitor). Unlike
-# the switches above this one is not enforced by an endpoint: it is a property
-# of the page, and the page is rendered with it either on or off.
+# A plain page: no motion and no decoration (--no-animations, for every
+# visitor). Unlike the switches above this one is not enforced by an endpoint:
+# it is a property of the page, and the page is rendered with it either on or
+# off. The name keeps "animations" because that is what it is called on the
+# command line; what it actually marks is the absence of anything ornamental.
 ENABLE_ANIMATIONS: bool = True
 # First URL segment serving WebDAV (set in main from --dav-path). The mount
 # cannot live at / because the JSON API and the page already own those names.
@@ -4211,6 +4219,22 @@ html[data-theme="dark"] .overlay{-webkit-backdrop-filter:blur(2px);backdrop-filt
    day it lands. A system set to reduced motion asks for the same thing, so it
    gets it without the flag. */
 html[data-anim="off"] *,html[data-anim="off"] *::before,html[data-anim="off"] *::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
+/* The same switch also strips the dressing: a server started without motion
+   wants a quiet page. Gone are the scenery behind the listing (the summer desk
+   in the light theme, the view of Earth in the dark one, the stars and the
+   station window), the band that follows the mouse along the rows, the dark
+   theme's scanlines, every drop shadow and neon glow, the blurred glass of the
+   header and dialogs, and the colour filter on the icons. What stays is what
+   carries information: colour, borders, fonts, the selected row, the focus
+   ring and the hover states that say "this is a button". */
+html[data-anim="off"] #scenery,html[data-anim="off"] #stars,html[data-anim="off"] #space,html[data-anim="off"] .row-hl,html[data-anim="off"] body::after{display:none!important}
+html[data-anim="off"] *,html[data-anim="off"] *::before,html[data-anim="off"] *::after{box-shadow:none!important;text-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;filter:none!important}
+/* The two themes also wash the page with soft colour and a paper grain. */
+html[data-anim="off"] body,html[data-anim="off"] .list-wrap,html[data-anim="off"] .modal{background-image:none!important}
+/* Where a shadow carries the message rather than the style, it stays: the ring
+   around the field that has the keyboard, and the ring that says "drop here". */
+html[data-anim="off"] .field input:focus,html[data-anim="off"] .cmdin:focus,html[data-anim="off"] .nl-sel:focus,html[data-anim="off"] .filter:focus,html[data-anim="off"] #editor:focus{box-shadow:0 0 0 3px var(--focus-ring)!important}
+html[data-anim="off"] .drop{box-shadow:inset 0 0 0 4px var(--primary)!important}
 @media(prefers-reduced-motion:reduce){
   html *,html *::before,html *::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
 }
@@ -4344,7 +4368,7 @@ html[data-anim="off"] *,html[data-anim="off"] *::before,html[data-anim="off"] *:
 
 <script>
 const ROOT_NAME = __ROOT_NAME__;
-const FEATURES = __FEATURES__;  // {shell, run, make, b64, write, dav} — set by the server at startup
+const FEATURES = __FEATURES__;  // {shell, run, make, b64, write, dav, anim} — set by the server at startup
 const MAKE_POLL_MS = __MAKE_POLL_MS__;  // how often a background make job is polled
 const DAV_MOUNT = __DAV_MOUNT__;  // "/dav/" when the WebDAV share is on, "" when off
 const LIMITS = __DAV_LIMITS__;  // the tuning values the Help popup quotes
@@ -4354,8 +4378,10 @@ const rows = $("#rows"), crumbs = $("#crumbs");
 // Row hover highlight: a pre-painted layer (.row-hl) is moved with transform
 // over the hovered row, so sweeping the mouse over the listing never triggers
 // a row repaint (which used to dominate CPU on every mouse move).
+// --no-animations leaves the whole thing out: the CSS hides the band, and not
+// installing the listeners means no work at all per mouse move.
 {
-  const hl = $(".row-hl");
+  const hl = FEATURES.anim ? $(".row-hl") : null;
   if (hl && rows) {
     const table = rows.closest("table");
     const hideHl = () => { hl.style.transform = "translateY(-9999px)"; };
@@ -5692,7 +5718,9 @@ function buildEarthLights(){
 function applyTheme(){
   const theme = currentTheme();
   document.documentElement.setAttribute("data-theme", theme);
-  if(theme === "dark"){ buildStars(); buildEarthLights(); }
+  // The star field and the city lights only fill the backdrops that
+  // --no-animations hides, so with the flag there is nothing to build.
+  if(theme === "dark" && FEATURES.anim){ buildStars(); buildEarthLights(); }
   const btn = $("#themeBtn");
   if(btn){
     btn.textContent = theme === "dark" ? "☾" : "☼";
@@ -5841,7 +5869,9 @@ function helpHTML(){
       Shift-click it to follow your system setting again.
       ${FEATURES.anim
         ? "Nothing here moves if your system asks for reduced motion."
-        : "This server was started with <code>--no-animations</code>, so nothing here moves."}</p>`);
+        : "This server was started with <code>--no-animations</code>, so nothing here "
+          + "moves and the dressing is gone with it: no scenery behind the listing, no "
+          + "band following the mouse over the rows, no shadows, glow or blurred glass."}</p>`);
 
   if(FEATURES.dav) add("Mount this folder with WebDAV", `
     <p>Every file and folder here is also a WebDAV share, at</p>
@@ -6095,9 +6125,11 @@ def main(argv: list[str] | None = None) -> None:
         "--no-anim",
         dest="no_animations",
         action="store_true",
-        help="disable every animation and transition in the web interface for "
-        "every visitor (the page is marked so one CSS rule drops them all); "
-        "a visitor whose system asks for reduced motion gets this anyway",
+        help="plain interface: no animation and no transition, and the eye "
+        "candy gone with them (no scenery behind the listing, no band "
+        "following the mouse over the rows, no shadows, glow or blurred "
+        "glass), for every visitor; a visitor whose system asks for reduced "
+        "motion loses the motion even without this",
     )
     ap.add_argument(
         "--dav-path",
