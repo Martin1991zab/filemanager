@@ -29,6 +29,14 @@ on demand and waits for the result. Shell access, executable execution, make
 upload/download workaround can each be disabled entirely at startup with
 the --no-shell, --no-run, --no-make and --no-b64 flags.
 
+Nothing in the interface needs to move to be used, so --no-animations
+switches motion off for everyone: it marks the page so one CSS rule drops
+every transition and animation (the toast, the upload progress bar, any
+effect a browser adds on its own, like the fade-in of a lazy-loaded
+thumbnail), and any animation added later is covered by the same rule.
+A visitor whose system asks for reduced motion gets the same treatment
+without the flag; passing it makes the choice the server's, for everyone.
+
 Everything is stateless: it serves the directory the app was started in
 (or a path passed as the first argument) and stores no config, database,
 or metadata. Authentication is expected to be handled by an external
@@ -56,6 +64,7 @@ Run:
     python filemanager.py [directory] [--host HOST] [--port PORT]
                             [--read-only] [--no-shell] [--no-run]
                             [--no-make] [--no-b64] [--no-dav]
+                            [--no-animations]
                             [--dav-path PREFIX] [--shell-cmd CMD]
                             [--make-cmd CMD] [--version]
 
@@ -294,6 +303,10 @@ ENABLE_MAKE: bool = True  # automatic rebuilds + the make items in Tools
 ENABLE_B64: bool = True  # base64 upload/download (/api/upload64, /api/download64)
 ENABLE_WRITE: bool = True  # write access (--read-only turns this off)
 ENABLE_DAV: bool = True  # WebDAV mount (davfs2 and friends)
+# Motion in the page (--no-animations turns it off for every visitor). Unlike
+# the switches above this one is not enforced by an endpoint: it is a property
+# of the page, and the page is rendered with it either on or off.
+ENABLE_ANIMATIONS: bool = True
 # First URL segment serving WebDAV (set in main from --dav-path). The mount
 # cannot live at / because the JSON API and the page already own those names.
 DAV_PREFIX = "dav"
@@ -1207,6 +1220,9 @@ def features() -> dict[str, bool]:
         "b64": ENABLE_B64,
         "write": ENABLE_WRITE,
         "dav": ENABLE_DAV,
+        # Only the Help popup reads this one: --no-animations is applied by the
+        # page's own CSS, so no script needs to hide anything at runtime.
+        "anim": ENABLE_ANIMATIONS,
     }
 
 
@@ -1308,12 +1324,20 @@ def render_thumbnail(p: Path) -> tuple[str, bytes]:
 # once.
 _PAGE_HTML: bytes | None = None
 
+# The element the animation switch is marked on, and the mark itself. It goes
+# on <html>, so the CSS rule that reads it applies before the first paint —
+# nothing animates at all, instead of animating once and then stopping — and it
+# keeps working even when the page's own scripts never run. The tag constant
+# stops short of its closing bracket so the attribute lands inside the tag.
+HTML_ROOT_TAG = '<html lang="en"'
+ANIM_OFF_ATTR = ' data-anim="off"'
+
 
 def page_html() -> bytes:
     """The embedded front-end, with the root name and tuning values in."""
     global _PAGE_HTML
     if _PAGE_HTML is None:
-        _PAGE_HTML = (
+        html = (
             HTML_TEMPLATE.replace(
                 "__ROOT_NAME__", json.dumps(ROOT.name or str(ROOT), ensure_ascii=False)
             )
@@ -1321,8 +1345,10 @@ def page_html() -> bytes:
             .replace("__MAKE_POLL_MS__", str(MAKE_JOB_POLL_MS))
             .replace("__DAV_MOUNT__", json.dumps(dav_mount()))
             .replace("__DAV_LIMITS__", json.dumps(dav_limits()))
-            .encode("utf-8")
         )
+        if not ENABLE_ANIMATIONS:
+            html = html.replace(HTML_ROOT_TAG, HTML_ROOT_TAG + ANIM_OFF_ATTR, 1)
+        _PAGE_HTML = html.encode("utf-8")
     return _PAGE_HTML
 
 
@@ -4174,6 +4200,20 @@ html[data-theme="dark"] .dot{box-shadow:0 0 8px rgba(255,45,120,.8)}
 html[data-theme="dark"] .hgroup{border-left-color:rgba(0,229,255,.28)}
 html[data-theme="dark"] *{scrollbar-color:rgba(0,229,255,.55) rgba(1,8,12,.7)}
 html[data-theme="dark"] .overlay{-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+/* ---- No motion ----------------------------------------------------------
+   One switch for all of it. --no-animations makes the server mark <html> with
+   data-anim="off" (see page_html) and this rule stops every transition and
+   animation in the page: the toast and the upload progress bar, which are the
+   two that move today; the effects a browser adds by itself, like the fade-in
+   of a lazy-loaded thumbnail; and smooth scrolling. Pseudo-elements are named
+   because the themes put their glows there. Writing it as one blanket rule
+   rather than per declaration means an animation added later is off from the
+   day it lands. A system set to reduced motion asks for the same thing, so it
+   gets it without the flag. */
+html[data-anim="off"] *,html[data-anim="off"] *::before,html[data-anim="off"] *::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
+@media(prefers-reduced-motion:reduce){
+  html *,html *::before,html *::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
+}
 @media(max-width:640px){.hide-sm{display:none}main{padding:12px}.name{max-width:55vw}}
 </style>
 </head>
@@ -5798,7 +5838,10 @@ function helpHTML(){
       <span><kbd>Enter</kbd> accept a prompt</span>
     </div>
     <p class="muted">The theme button switches between the daylight and night themes;
-      Shift-click it to follow your system setting again.</p>`);
+      Shift-click it to follow your system setting again.
+      ${FEATURES.anim
+        ? "Nothing here moves if your system asks for reduced motion."
+        : "This server was started with <code>--no-animations</code>, so nothing here moves."}</p>`);
 
   if(FEATURES.dav) add("Mount this folder with WebDAV", `
     <p>Every file and folder here is also a WebDAV share, at</p>
@@ -5991,7 +6034,7 @@ updateSortIndicators();
 # ---------------------------------------------------------------------------
 def main(argv: list[str] | None = None) -> None:
     global ROOT, ENABLE_SHELL, ENABLE_RUN, ENABLE_MAKE, ENABLE_B64, ENABLE_WRITE
-    global SHELL_CMD, MAKE_CMD, ENABLE_DAV, DAV_PREFIX
+    global SHELL_CMD, MAKE_CMD, ENABLE_DAV, ENABLE_ANIMATIONS, DAV_PREFIX
     # This file is run by whatever Python a user has on PATH, not by a project
     # with a pinned requires-python, so the floor really is checked here.
     if sys.version_info < (3, 10):  # noqa: UP036
@@ -6048,6 +6091,15 @@ def main(argv: list[str] | None = None) -> None:
         help="disable the WebDAV share (mounted with davfs2; see the Help button)",
     )
     ap.add_argument(
+        "--no-animations",
+        "--no-anim",
+        dest="no_animations",
+        action="store_true",
+        help="disable every animation and transition in the web interface for "
+        "every visitor (the page is marked so one CSS rule drops them all); "
+        "a visitor whose system asks for reduced motion gets this anyway",
+    )
+    ap.add_argument(
         "--dav-path",
         default=DAV_PREFIX,
         metavar="PREFIX",
@@ -6093,6 +6145,7 @@ def main(argv: list[str] | None = None) -> None:
     ENABLE_B64 = not args.no_b64
     ENABLE_WRITE = not args.read_only
     ENABLE_DAV = not args.no_dav
+    ENABLE_ANIMATIONS = not args.no_animations
     DAV_PREFIX = prefix
     SHELL_CMD = args.shell_cmd
     MAKE_CMD = args.make_cmd
@@ -6109,6 +6162,10 @@ def main(argv: list[str] | None = None) -> None:
         modes.append(f"shell={SHELL_CMD}")
     if ENABLE_MAKE:
         modes.append(f"make={MAKE_CMD}")
+    if not ENABLE_ANIMATIONS:
+        # Worth printing because it is a choice made for every visitor, not a
+        # preference the browser could have made itself.
+        modes.append("animations=off")
     modes.append("thumbnails=on" if pillow_available() else "thumbnails=off (Pillow)")
     print(f"Serving: {ROOT}")
     print(f"URL:     http://{args.host}:{args.port}/")

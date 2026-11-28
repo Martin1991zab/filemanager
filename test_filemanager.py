@@ -440,6 +440,94 @@ class PageTests(TempRoot):
         self.assertIs(fm.page_html(), fm.page_html())
 
 
+class AnimationTests(TempRoot):
+    """--no-animations: one switch, and it has to cover everything that moves."""
+
+    MARKED = fm.HTML_ROOT_TAG + fm.ANIM_OFF_ATTR + ">"
+    PLAIN = fm.HTML_ROOT_TAG + ">"
+
+    def setUp(self):
+        super().setUp()
+        self._swap(fm, "_PAGE_HTML", None)
+        self._swap(fm, "ENABLE_ANIMATIONS", True)
+
+    def page(self):
+        return fm.page_html().decode("utf-8")
+
+    def test_the_tag_the_switch_marks_is_the_document_element(self):
+        # page_html() replaces the first occurrence only, so a second one of
+        # these in the template would let the mark land on the wrong element.
+        self.assertEqual(fm.HTML_TEMPLATE.count(fm.HTML_ROOT_TAG), 1)
+        self.assertIn(self.PLAIN, self.page())
+
+    def test_animations_are_on_by_default(self):
+        self.assertTrue(fm.features()["anim"])
+        page = self.page()
+        self.assertIn(self.PLAIN, page)
+        self.assertNotIn(self.MARKED, page)
+
+    def test_no_animations_marks_the_page_and_the_features(self):
+        self._swap(fm, "ENABLE_ANIMATIONS", False)
+        self.assertFalse(fm.features()["anim"])
+        page = self.page()
+        self.assertEqual(page.count(self.MARKED), 1)
+        # The mark belongs inside the tag: after the ">" it would be text.
+        self.assertNotIn(fm.HTML_ROOT_TAG + ">" + fm.ANIM_OFF_ATTR, page)
+
+    def test_one_css_rule_stops_all_motion(self):
+        # The mark is worthless without the rule that reads it, and the rule is
+        # the whole feature: it is what covers an animation added later, the
+        # effects a browser adds by itself, and pseudo-elements.
+        rule = next(
+            line
+            for line in fm.HTML_TEMPLATE.splitlines()
+            if line.startswith('html[data-anim="off"] *')
+        )
+        for declaration in (
+            "transition:none!important",
+            "animation:none!important",
+            "scroll-behavior:auto!important",
+        ):
+            self.assertIn(declaration, rule)
+        for selector in (
+            'html[data-anim="off"] *',
+            'html[data-anim="off"] *::before',
+            'html[data-anim="off"] *::after',
+        ):
+            self.assertIn(selector, rule)
+        self.assertIn("@media(prefers-reduced-motion:reduce)", fm.HTML_TEMPLATE)
+
+    def test_the_flag_from_the_command_line_reaches_the_page(self):
+        """main() is what a user runs, so the flag is followed all the way in."""
+
+        class SilentServer:
+            """Stands in for the socket: this is about the flags, not the port."""
+
+            daemon_threads = False
+
+            def __init__(self, *_args, **_kwargs) -> None:
+                pass
+
+            def serve_forever(self) -> None:
+                pass
+
+            def server_close(self) -> None:
+                pass
+
+        self._swap(fm, "ThreadingHTTPServer", SilentServer)
+        for argv, want in (
+            ([], True),
+            (["--no-animations"], False),
+            (["--no-anim"], False),
+        ):
+            with self.subTest(argv=argv):
+                self._swap(fm, "_PAGE_HTML", None)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    fm.main([str(self.root), "--port", "0", *argv])
+                self.assertIs(fm.features()["anim"], want)
+                self.assertIn(self.MARKED if not want else self.PLAIN, self.page())
+
+
 class ThumbnailTests(TempRoot):
     def test_svg_is_passed_through_without_pillow(self):
         svg = self.write("i/a.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>')

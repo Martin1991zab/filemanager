@@ -166,6 +166,20 @@ popup and in [Mounting the folder over WebDAV](#mounting-the-folder-over-webdav)
 - Shift-click the theme toggle to forget the choice and return to automatic
   system detection.
 
+### Motion
+
+- Almost nothing moves: the toast and the upload progress bar are the only two
+  elements that transition, and the themes' scenery is drawn, not animated.
+- `--no-animations` (or `--no-anim`) stops motion for every visitor. The page is
+  served as `<html data-anim="off">` and one CSS rule then drops every
+  transition, animation and smooth scrolling — including the effects a browser
+  adds by itself, such as the fade-in of a lazy-loaded thumbnail. Because the
+  rule is a blanket one rather than a list of elements, an animation added
+  later is off from the day it lands.
+- A visitor whose system asks for reduced motion (`prefers-reduced-motion`)
+  gets the same treatment without the flag; the flag makes the choice the
+  server's, for everyone.
+
 ## Requirements
 
 - Python 3.10 or newer.
@@ -200,12 +214,15 @@ python3 filemanager.py /path/to/folder --no-shell --no-run --no-make --no-b64
 # No WebDAV share, or share it under a different URL segment
 python3 filemanager.py /path/to/folder --no-dav
 python3 filemanager.py /path/to/folder --dav-path files
+
+# A still interface: no transitions or animations for anyone who opens it
+python3 filemanager.py /path/to/folder --no-animations
 ```
 
 Then open the printed URL in your browser. Startup also prints the active
-modes (read-only or read-write, which shell and make program are used, and
-whether thumbnails are available) and, when WebDAV is on, the URL to mount and
-the `mount -t davfs` line that does it.
+modes (read-only or read-write, which shell and make program are used, whether
+animations are off, and whether thumbnails are available) and, when WebDAV is
+on, the URL to mount and the `mount -t davfs` line that does it.
 
 ## Command-line options
 
@@ -220,6 +237,7 @@ the `mount -t davfs` line that does it.
 | `--no-make` | off | Disable make entirely: no automatic rebuilds and no manual make, i.e. both items of the Tools menu (`/api/make`). |
 | `--no-b64` | off | Disable the base64 upload/download workaround (`/api/upload64`, `/api/download64`). |
 | `--no-dav` | off | Disable the WebDAV share (its verbs answer 405 and `/api/unlock` answers 403). |
+| `--no-animations`, `--no-anim` | off | Disable every animation and transition in the web interface, for every visitor. A visitor whose system asks for reduced motion gets this without the flag. |
 | `--dav-path` | `dav` | First URL segment of the WebDAV share; one path component, and not `api` or `health`. |
 | `--shell-cmd` | `bash` | Program the Shell action passes commands to. |
 | `--make-cmd` | `make` | Program used for make (e.g. `gmake`, `ninja`). |
@@ -442,7 +460,7 @@ network:
 ## Tests
 
 ```bash
-python3 -m unittest test_filemanager.py        # 110+ tests, about three seconds
+python3 -m unittest test_filemanager.py        # 150+ tests, about three seconds
 python3 -m unittest -v test_filemanager.py     # per test
 FM_TEST_LOG=1 python3 -m unittest test_filemanager.py   # with the access log
 ```
